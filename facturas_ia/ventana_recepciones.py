@@ -62,20 +62,28 @@ class PanelRecepciones(ttk.Frame):
         self.v_lote = tk.StringVar()
         self._armar_acciones()  # abajo primero: así nunca queda cortado
         self._armar_barra()
-        divisor = tk.PanedWindow(self, orient="vertical", bg=estilo.FONDO, bd=0, sashwidth=10, sashrelief="flat",
-                                 opaqueresize=True)
+        divisor = self.divisor = tk.PanedWindow(self, orient="vertical", bg=estilo.FONDO, bd=0, sashwidth=10,
+                                                sashrelief="flat", opaqueresize=True)
         divisor.pack(fill="both", expand=True, padx=16, pady=(4, 0))
         arriba = tk.PanedWindow(divisor, orient="horizontal", bg=estilo.FONDO, bd=0, sashwidth=10, sashrelief="flat",
                                 opaqueresize=True)
         arriba.add(self._armar_ocs(arriba), minsize=320, stretch="always")
         arriba.add(self._armar_detalle(arriba), minsize=380, stretch="always")
-        divisor.add(arriba, minsize=220, stretch="always")
-        divisor.add(self._armar_lista(divisor), minsize=130, stretch="always")
+        divisor.add(arriba, minsize=300, stretch="always")
+        divisor.add(self._armar_lista(divisor), minsize=120, stretch="always")
+        self.after(250, self._ubicar_divisor)
         self.v_buscar.trace_add("write", lambda *a: self.pintar_ocs())
         self.pintar_ocs()
         self._pintar_lista()
 
     # ---------- armado ----------
+    def _ubicar_divisor(self):
+        """Arriba (OC y lo que llegó) dos tercios del alto; la lista, el resto."""
+        alto = self.divisor.winfo_height()
+        if alto > 1:
+            self.divisor.sash_place(0, 0, max(300, int(alto * 0.70)))
+        else:
+            self.after(250, self._ubicar_divisor)
     def _armar_barra(self):
         barra = ttk.Frame(self, padding=(16, 12, 16, 4))
         barra.pack(fill="x")
@@ -110,13 +118,11 @@ class PanelRecepciones(ttk.Frame):
         self.tabla_lin = tabla_flexible(det, [
             ("prod", "Producto", 3, 120, "w"), ("uni", "Unidad", 0.8, 55, "w"), ("ped", "Pedido", 0.8, 55, "e"),
             ("rec", "Recibido", 0.9, 65, "e"), ("pend", "Pendiente", 0.9, 78, "e"),
-            ("ahora", "Recibe ahora", 1.1, 90, "e")], 4)
+            ("ahora", "Recibe ahora", 1.1, 90, "e")], 8)
         self.tabla_lin.bind("<Double-1>", lambda e: self._editar_linea())
         self.tabla_lin.tag_configure("cambiado", background=estilo.FILA_DUDOSO)
         estilo.ayuda(self.tabla_lin, "Doble clic en un producto para cambiar lo que llegó (por ejemplo, si vino menos).")
         # Lo de abajo primero (side="bottom"): así la tabla se achica y estos controles siempre se ven
-        self.b_agregar = ttk.Button(det, text="➕  Agregar a la lista", style="Principal.TButton", command=self._agregar)
-        self.b_agregar.pack(side="bottom", anchor="e", pady=(10, 0))
         datos = ttk.Frame(det)
         datos.pack(side="bottom", fill="x", pady=(8, 0))
         botones = ttk.Frame(det)
@@ -129,9 +135,14 @@ class PanelRecepciones(ttk.Frame):
         estilo.campo_fecha(datos, self.v_fecha).grid(row=0, column=1, sticky="w", padx=(6, 14))
         ttk.Label(datos, text="Lote").grid(row=0, column=2, sticky="w")
         ttk.Entry(datos, textvariable=self.v_lote, width=12).grid(row=0, column=3, sticky="w", padx=(6, 14))
-        ttk.Button(datos, text="📎  Remito…", command=self._elegir_remito).grid(row=0, column=4, sticky="w")
+        estilo.ayuda(ttk.Button(datos, text="📎  Remito…", command=self._elegir_remito),
+                     "Foto o PDF del remito. Sin remito se adjunta una hoja que dice que se recibió sin remito "
+                     "(el ERP lo exige).").grid(row=0, column=4, sticky="w")
         self.lbl_remito = ttk.Label(datos, style="Suave.TLabel")
-        self.lbl_remito.grid(row=1, column=0, columnspan=6, sticky="w", pady=(4, 0))
+        self.lbl_remito.grid(row=0, column=5, sticky="w", padx=8)
+        self.b_agregar = ttk.Button(datos, text="➕  Agregar a la lista", style="Principal.TButton",
+                                    command=self._agregar)
+        self.b_agregar.grid(row=0, column=6, sticky="e")
         self.tabla_lin.marco.pack(fill="both", expand=True, pady=(6, 4))
         return det
 
@@ -143,13 +154,17 @@ class PanelRecepciones(ttk.Frame):
             side="left")
         ttk.Label(cab, text="  queda guardada aunque cierres el programa", style="Suave.TLabel").pack(side="left")
         ttk.Button(cab, text="Quitar recepcionadas", command=self._quitar_hechas).pack(side="right")
+        estilo.ayuda(ttk.Button(cab, text="📎  Reenviar remito", command=self._reenviar_remito),
+                     "Para una recepción que quedó cargada pero sin el archivo del remito: lo vuelve a mandar "
+                     "(no recibe nada de nuevo).").pack(side="right", padx=(0, 6))
         ttk.Button(cab, text="Quitar", command=self._quitar).pack(side="right", padx=6)
         self.tabla_lista = tabla_flexible(marco, [
             ("oc", "OC", 0.9, 80, "w"), ("prov", "Proveedor", 1.8, 120, "w"), ("que", "Qué se recibe", 1.6, 110, "w"),
             ("fecha", "Fecha", 0.9, 80, "w"), ("remito", "Remito", 1, 80, "w"), ("estado", "Estado", 2.4, 150, "w")], 4)
         self.tabla_lista.marco.pack(fill="both", expand=True)
         self.tabla_lista.configure(selectmode="extended")
-        for tag, color in (("ok", estilo.FILA_OK), ("error", estilo.FILA_FALTA), ("cargando", estilo.FILA_DUDOSO)):
+        for tag, color in (("ok", estilo.FILA_OK), ("error", estilo.FILA_FALTA), ("cargando", estilo.FILA_DUDOSO),
+                           ("aviso", estilo.FILA_INCOMPLETO)):
             self.tabla_lista.tag_configure(tag, background=color)
         return marco
 
@@ -223,7 +238,7 @@ class PanelRecepciones(ttk.Frame):
                 l["producto"], l.get("unidad", ""), _cant(l["cantidad"]), _cant(l.get("recibida", 0)), _cant(p),
                 _cant(a)))
         r = self.remito.get(oc["id"])
-        self.lbl_remito.config(text=Path(r).name if r else "sin remito (se adjunta una hoja que lo aclara)")
+        self.lbl_remito.config(text=("📎 " + Path(r).name) if r else "sin remito")
 
     def _editar_linea(self):
         oc, sel = self._actual(), self.tabla_lin.selection()
@@ -308,7 +323,8 @@ class PanelRecepciones(ttk.Frame):
     def _pintar_lista(self):
         self.tabla_lista.delete(*self.tabla_lista.get_children())
         for it in self.lista:
-            tag = "ok" if it.get("ok") else "error" if it.get("estado", "").startswith("❌") else \
+            tag = "aviso" if it.get("estado", "").startswith("⚠") else "ok" if it.get("ok") else \
+                "error" if it.get("estado", "").startswith("❌") else \
                 "cargando" if it.get("estado", "").startswith("⏳") else ""
             f = it["fecha"]
             self.tabla_lista.insert("", "end", iid=it["id"], tags=(tag,) if tag else (), values=(
@@ -332,6 +348,25 @@ class PanelRecepciones(ttk.Frame):
         self.lista = [it for it in self.lista if not it.get("ok")]
         self._guardar()
         self._pintar_lista()
+
+    def _reenviar_remito(self):
+        if self.app.ocupado:
+            messagebox.showinfo("Recepciones", "Esperá a que termine la carga.", parent=self)
+            return
+        sel = [it for it in self.lista if it["id"] in self.tabla_lista.selection()]
+        elegidas = [it for it in sel if it.get("ok") and it.get("con_remito")]
+        if not elegidas:
+            messagebox.showinfo("Recepciones", "Elegí en la lista una recepción ya cargada que tenga remito adjunto.",
+                                parent=self)
+            return
+        faltan = [it for it in elegidas if not Path(it["archivo"]).exists()]
+        if faltan:
+            messagebox.showerror("Recepciones", "No está la copia del remito de: "
+                                 + ", ".join(it["numero"] for it in faltan), parent=self)
+            return
+        self.app.ocupar(True)
+        self.app.trabajo = "recepciones"
+        self.app.trabajador.pedidos.put(("reenviar_remitos", ([dict(it) for it in elegidas], self.app.demo)))
 
     def _recepcionar(self):
         if self.app.ocupado:
@@ -359,10 +394,14 @@ class PanelRecepciones(ttk.Frame):
         self.b_recepcionar.state(["disabled"])
         self.app.trabajador.pedidos.put(("recepciones", (tareas, self.app.demo)))
 
-    def actualizar_item(self, id_: str, texto: str):
+    def actualizar_item(self, id_: str, texto: str, remito_id: str = ""):
         it = next((x for x in self.lista if x["id"] == id_), None)
         if it:
-            it["estado"], it["ok"] = texto, texto.startswith("✅")
+            # «⚠ Recepcionada…»: lo recibido ya está (no se vuelve a recibir); falta guardar el remito
+            it["estado"] = texto
+            it["ok"] = texto.startswith("✅") or texto.startswith("⚠") or (it.get("ok") and texto.startswith("⏳"))
+            if remito_id:
+                it["remito_id"] = remito_id
             self._guardar()
             self._pintar_lista()
 

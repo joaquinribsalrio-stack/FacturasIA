@@ -70,6 +70,28 @@ JS_BASE = r"""async id => {
     pendientes: [...remitos, ...facturas].filter(x => x.archivoNombre && !x.archivoUrl).length};
 }"""
 
+# Estado en la base de un remito o comprobante (por su id dentro de la OC): está, y si ya tiene el link al archivo
+JS_ARCHIVO_EN_BASE = r"""async ([id, itemId]) => {
+  const r = await leerDelBackend('oc', {id});
+  if (!r.ok) return {ok: false};
+  const d = r.datos || {};
+  if (d.error) return {ok: null};
+  const P = x => { try { return typeof x === 'string' ? JSON.parse(x || '[]') : (x || []); } catch (e) { return []; } };
+  const lineas = P(d.lineas);
+  const it = [...P(d.remitos), ...P(d.facturas)].find(x => x.id === itemId);
+  return {ok: true, esta: !!it, link: !!(it && it.archivoUrl),
+          recibidas: lineas.map(l => Number(l.cantidadRecibida) || 0)};
+}"""
+
+# Vuelve a mandar solo el archivo (sin guardar la OC al lado, que es lo que a veces le pisa el link)
+JS_REENVIAR = r"""([id, accion, itemId, campo]) => {
+  const o = ocById(id), el = document.getElementById(campo);
+  const f = el && el.files && el.files[0];
+  if (!o || !f) return false;
+  uploadArchivo(accion, o, f, itemId);
+  return true;
+}"""
+
 JS_MAESTROS = r"""() => {
   const productos = {};
   for (const d of document.querySelectorAll('datalist[id^="cat_"]'))
@@ -557,15 +579,89 @@ class ERP:
         for i, cant in enumerate(entrega):
             p.fill(f"#rec{i}", _num(cant))
         p.set_input_files("#remFile", str(archivo))
+        antes = set(p.evaluate("id => (ocById(id).remitos || []).map(r => r.id)", oc_id))
         p.locator('.drawer.show button[onclick^="addRemito"]').first.click()
         meta = [round(a + c - 0.001, 4) for a, c in zip(actuales, entrega)]
         self._esperar(oc_id, f"{meta}.every((m, i) => (Number((o.lineas[i] || {{}}).cantidadRecibida) || 0) >= m)",
                       "la recepción", confirmar=False)
+        rem_id = next((r for r in p.evaluate("id => (ocById(id).remitos || []).map(r => r.id)", oc_id)
+                       if r not in antes), "")
         avance and avance("guardando el remito")
-        self._esperar_archivo_en_base(oc_id, "la recepción",
-                                      lambda b: all(r >= m for r, m in zip(b.get("recibidas", []), meta)))
+        link = self._esperar_remito(oc_id, rem_id, meta, archivo, avance)
         self._cerrar_drawer()
-        return self.leer_oc(oc_id)
+        oc = self.leer_oc(oc_id)
+        oc["remito_id"], oc["remito_sin_link"] = rem_id, not link
+        return oc
+
+    def _esperar_remito(self, oc_id: str, rem_id: str, meta: list[float], archivo: Path, avance=None) -> bool:
+        """Espera que la recepción esté en la base y que su remito tenga el link al archivo (~40 s).
+
+        Si la recepción no aparece, le pide al ERP que reenvíe la OC. Si está pero sin link (la subida del archivo
+        y el guardado de la OC se cruzaron y uno pisó al otro), reenvía solo el archivo y espera otro tanto.
+        Devuelve si el remito quedó con su link (la recepción, si no está en la base, es un error)."""
+        if self.demo:
+            return True
+        reenviado_oc = reenviado_archivo = False
+        t0 = time.time()
+        while True:
+            espera_hasta = time.time() + 40
+            b = {}
+            for pausa in self._pausas(40):
+                time.sleep(pausa)
+                try:
+                    b = self.page.evaluate(JS_ARCHIVO_EN_BASE, [oc_id, rem_id])
+                except Exception:
+                    b = {"ok": False}
+                if b.get("ok") is None:
+                    return True  # el servidor no deja consultar: queda para la verificación final
+                recibida = b.get("ok") and all(r >= m for r, m in zip(b.get("recibidas", []), meta))
+                if recibida and (b.get("link") or not rem_id):
+                    self._tiempo("la recepción con su remito", t0)
+                    return True
+                if time.time() > espera_hasta:
+                    break
+            recibida = b.get("ok") and all(r >= m for r, m in zip(b.get("recibidas", []), meta))
+            if not recibida:
+                if reenviado_oc:
+                    raise ErrorCarga("El ERP no guardó la recepción en la base")
+                self.log("  ⚠ La recepción todavía no está en la base. Reenviando la OC…")
+                self.page.evaluate("id => pushOC(ocById(id))", oc_id)
+                reenviado_oc = True
+                continue
+            if reenviado_archivo or not rem_id:
+                self.log("  ⚠ La recepción quedó, pero el remito no se guardó en Drive. Reenvialo desde la lista.")
+                return False
+            self.log("  ⚠ El remito no quedó guardado: se vuelve a mandar el archivo…")
+            avance and avance("reenviando el remito")
+            self.reenviar_archivo(oc_id, rem_id, archivo, esperar=False)
+            reenviado_archivo = True
+
+    def reenviar_archivo(self, oc_id: str, item_id: str, archivo: Path, esperar=True) -> bool:
+        """Vuelve a mandar el archivo de un remito (o comprobante) que quedó sin link. Devuelve si quedó."""
+        es_remito = not item_id or item_id.startswith("r")
+        campo, accion, paso = ("remFile", "uploadRemito", 2) if es_remito else ("facFile", "uploadInvoice", 3)
+        self._abrir_oc(oc_id)
+        if not self.page.locator(f"#{campo}").count():
+            self._ver_paso(f"#{campo}", oc_id, paso)
+        self.page.set_input_files(f"#{campo}", str(archivo))
+        if not self.page.evaluate(JS_REENVIAR, [oc_id, accion, item_id, campo]):
+            raise ErrorCarga("No se pudo volver a mandar el archivo.")
+        if not esperar or self.demo:
+            return True
+        for pausa in self._pausas(60):
+            time.sleep(pausa)
+            b = self.page.evaluate(JS_ARCHIVO_EN_BASE, [oc_id, item_id])
+            if b.get("ok") is None or b.get("link"):
+                self._cerrar_drawer()
+                return True
+        self._cerrar_drawer()
+        return False
+
+    def remitos_sin_link(self, oc_id: str, nombre: str = "") -> list[str]:
+        """Ids de los remitos de la OC que figuran con archivo pero sin link (si nombre, solo los de ese archivo)."""
+        return self.page.evaluate("""([id, nombre]) => (ocById(id).remitos || [])
+            .filter(r => r.archivoNombre && !r.archivoUrl && (!nombre || r.archivoNombre === nombre))
+            .map(r => r.id)""", [oc_id, nombre])
 
     def _factura(self, oc_id: str, mov, fac: dict, vencimiento: str, archivo: Path):
         self._abrir_oc(oc_id)

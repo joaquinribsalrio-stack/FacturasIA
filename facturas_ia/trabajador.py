@@ -337,8 +337,9 @@ class Trabajador(threading.Thread):
 
             for intento in (1, 2, 3):
                 try:
-                    erp.recepcionar(it["oc_id"], it["objetivo"], it["fecha"], Path(it["archivo"]), it.get("lote", ""),
-                                    avance)
+                    oc = erp.recepcionar(it["oc_id"], it["objetivo"], it["fecha"], Path(it["archivo"]),
+                                         it.get("lote", ""), avance)
+                    it["remito_sin_link"], it["remito_id"] = oc.get("remito_sin_link"), oc.get("remito_id", "")
                     hechas.append(it)
                     break
                 except Exception as e:
@@ -363,8 +364,11 @@ class Trabajador(threading.Thread):
         for it in hechas:
             oc = erp.leer_oc(it["oc_id"])
             ok = bool(oc) and all(l["recibida"] >= m - 0.001 for l, m in zip(oc["lineas"], it["objetivo"]))
-            self.app.eventos.put(("recepcion", (it["id"], f"✅ {it['numero']} recepcionada" if ok else
-                                                "❌ no quedó en la base: volvé a recepcionarla")))
+            if ok and it.get("remito_sin_link"):
+                texto = "⚠ Recepcionada, pero el remito no quedó guardado: elegila y apretá «Reenviar remito»"
+            else:
+                texto = f"✅ {it['numero']} recepcionada" if ok else "❌ no quedó en la base: volvé a recepcionarla"
+            self.app.eventos.put(("recepcion", (it["id"], texto, it.get("remito_id", ""))))
             prog.avanzar(1, f"Verificado: {it['numero']}")
             if not ok:
                 fallidas.append(it)
@@ -377,3 +381,28 @@ class Trabajador(threading.Thread):
             resumen += "\n\nQuedan en la lista: al volver a recepcionarlas se recibe solo lo que falte."
         self.app.eventos.put(("resumen", (resumen, bool(fallidas))))
         self.app.eventos.put(("recalcular", erp.leer_ocs()))
+
+    def reenviar_remitos(self, lista: list[dict], demo: bool):
+        """Vuelve a mandar el remito de recepciones que quedaron sin el archivo (no vuelve a recibir nada)."""
+        erp = self._sesion(demo)
+        bien, mal = [], []
+        for it in lista:
+            self.app.eventos.put(("recepcion", (it["id"], "⏳ reenviando el remito…", it.get("remito_id", ""))))
+            try:
+                ids = [it["remito_id"]] if it.get("remito_id") else erp.remitos_sin_link(it["oc_id"],
+                                                                                       Path(it["archivo"]).name)
+                if not ids:
+                    ok = True  # ya tiene el link (o se arregló solo)
+                else:
+                    ok = all(erp.reenviar_archivo(it["oc_id"], rid, Path(it["archivo"])) for rid in ids)
+            except Exception as e:
+                self._log_archivo(traceback.format_exc())
+                self.log(f"  {it['numero']}: no se pudo reenviar el remito ({e}).")
+                ok = False
+            (bien if ok else mal).append(it)
+            self.app.eventos.put(("recepcion", (it["id"], f"✅ {it['numero']} recepcionada (remito guardado)" if ok
+                                                else "⚠ El remito sigue sin guardarse: probá de nuevo más tarde", "")))
+        resumen = f"✅ {len(bien)} remito(s) guardado(s)."
+        if mal:
+            resumen += "\n\n⚠ No se pudo guardar el remito de: " + ", ".join(it["numero"] for it in mal)
+        self.app.eventos.put(("resumen", (resumen, bool(mal))))
