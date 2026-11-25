@@ -11,7 +11,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import estilo, facturas, ia, reglas
+from . import contador, estilo, facturas, ia, reglas
 from .movimiento import Movimiento
 from .util import CENTROS, MEDIOS, parse_fecha, pesos
 
@@ -412,6 +412,8 @@ class PanelFacturas(ttk.Frame):
             etapa("preparando")
             try:
                 f = facturas.leer(hojas, cfg, forzar_ia=True)
+                if f.por_ia:
+                    contador.sumar("lecturas")
             except ia.ErrorIA as e:
                 if any(r.suffix.lower() != ".pdf" for r in hojas):
                     self.cola_lectura.put(("error", f"{hojas[0].name}: {e}"))
@@ -1098,6 +1100,9 @@ class PanelFacturas(ttk.Frame):
         if not fx:
             return False
         fx["estado"], fx["ok"] = txt, txt.startswith("✅")
+        if fx["ok"] and not fx.get("contada"):
+            fx["contada"] = True
+            contador.sumar("cargadas")
         for n in self._ncs_de(fx):  # las NC que van con la factura siguen su suerte
             n["ok"] = fx["ok"]
             n["estado"] = (f"✅ cargada con la factura · {txt[2:]}" if fx["ok"] else

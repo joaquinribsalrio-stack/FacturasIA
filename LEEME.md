@@ -75,6 +75,25 @@ Las facturas que escaneás (por ejemplo con el escáner de la app de Drive del c
 Las facturas bajadas quedan copiadas en `drive_descargas/`. El permiso se puede quitar cuando quieras en
 myaccount.google.com › Seguridad › Apps con acceso a tu cuenta.
 
+## Actualizaciones y contador (GitHub)
+
+FacturasIA se actualiza solo desde el repositorio privado `joaquinribsalrio-stack/FacturasIA`:
+
+- **⚙ Configuración › Actualizar › Buscar actualización**: si hay una versión nueva, la baja, cierra el
+  programa y lo vuelve a abrir actualizado. La configuración y los datos no se tocan.
+- **📊 Uso de la IA** (arriba): facturas leídas, solicitudes a OpenAI (con el costo aproximado) y facturas
+  cargadas, por día y por PC. Cada PC sube su contador a GitHub cada 10 minutos y al terminar cada carga.
+
+### Publicar una versión nueva (desde la PC donde se modifica)
+
+1. Subí `VERSION` en `facturas_ia/__init__.py` (por ejemplo, de 1.1.0 a 1.2.0).
+2. Opcional: escribí las novedades en `novedades.txt` (se muestran al actualizar).
+3. Doble clic en `publicar.bat`: compila, sube el código y publica la versión en GitHub.
+
+Hace falta `github_token.txt` al lado de `build.bat`, con un token *fine-grained* de GitHub con acceso
+**solo** al repositorio FacturasIA (permiso *Contents: Read and write*). Al compilar se mete adentro del
+.exe, así las otras PCs no configuran nada. No se sube al repositorio.
+
 ## Archivos (al lado del .exe)
 
 | Archivo | Qué es |
@@ -84,6 +103,7 @@ myaccount.google.com › Seguridad › Apps con acceso a tu cuenta.
 | `estado_cargas.json` | Registro de cargas |
 | `logs/`, `capturas/` | Detalle de errores |
 | `drive_descargas/` | Copia de las facturas bajadas de Drive |
+| `contador_local.json` | Contador de uso de esta PC (se sube a GitHub) |
 
 ## Regenerar el .exe
 

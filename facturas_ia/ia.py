@@ -192,7 +192,10 @@ def _pedir(cfg: dict, mensajes: list, timeout=120, esfuerzo="low") -> dict:
         cuerpo["temperature"] = 0
     for _ in range(3):
         try:
-            return _post(cuerpo, clave, timeout)
+            r = _post(cuerpo, clave, timeout)
+            from . import contador
+            contador.sumar("solicitudes")  # cada pedido a OpenAI se cobra
+            return r
         except urllib.error.HTTPError as e:
             try:
                 msg = json.loads(e.read()).get("error", {}).get("message", "")

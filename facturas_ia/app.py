@@ -12,7 +12,7 @@ import tkinter.font
 from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
-from . import config, drive, estilo, ia
+from . import VERSION, config, contador, drive, estilo, ia
 from .estado import Registro, NCPendientes
 from .trabajador import Trabajador
 
@@ -38,6 +38,8 @@ class App(tk.Tk):
         self._armar()
         self.protocol("WM_DELETE_WINDOW", self._salir)
         self.after(150, self._procesar_eventos)
+        contador.definir_usuario(self.cfg.get("usuario_erp"))
+        self.after(8000, self._sincronizar_contador)
 
     # ---------- armado ----------
     def _ajustar_a_pantalla(self):
@@ -55,6 +57,9 @@ class App(tk.Tk):
         cab = estilo.encabezado(self, "Facturas IA", "Facturas de proveedores → ERP, leídas con inteligencia artificial")
         ttk.Button(cab, text="⚙  Configuración", style="Encabezado.TButton", command=self.configuracion).pack(
             side="right")
+        estilo.ayuda(ttk.Button(cab, text="📊  Uso de la IA", style="Encabezado.TButton", command=self.uso),
+                     "Facturas leídas, solicitudes a OpenAI y facturas cargadas, por día, de todas las PCs.").pack(
+            side="right", padx=(0, 8))
         self.lbl_usuario = tk.Label(cab, bg=estilo.MARCA_OSCURA, fg="#d7c4b8", font=estilo.LETRA)
         self.lbl_usuario.pack(side="right", padx=12)
         self.b_actualizar = estilo.ayuda(
@@ -182,6 +187,7 @@ class App(tk.Tk):
                         "Resultado de la carga", texto, parent=self)
                 elif tipo == "listo":
                     self.ocupar(False)
+                    self._sincronizar_contador(repetir=False)
                     if self.panel:
                         self.panel.terminado()
         except queue.Empty:
@@ -238,8 +244,23 @@ class App(tk.Tk):
     def configuracion(self):
         DialogoConfig(self)
 
-    def _salir(self):
-        if self.ocupado and not messagebox.askyesno(
+    def uso(self):
+        from .ventana_uso import DialogoUso
+        DialogoUso(self)
+
+    def _sincronizar_contador(self, repetir=True):
+        """Sube el contador de esta PC a GitHub en segundo plano (cada 10 minutos y al terminar cada carga)."""
+        def correr():
+            try:
+                contador.sincronizar()
+            except Exception:
+                pass  # sin internet: se sube la próxima vez
+        threading.Thread(target=correr, daemon=True).start()
+        if repetir:
+            self.after(10 * 60 * 1000, self._sincronizar_contador)
+
+    def _salir(self, forzar=False):
+        if self.ocupado and not forzar and not messagebox.askyesno(
                 "Facturas IA", "Hay una carga en curso. Si cerrás ahora puede quedar a medias "
                                "(al volver a cargar se retoma la misma OC). ¿Cerrar igual?"):
             return
@@ -266,8 +287,9 @@ class DialogoConfig(tk.Toplevel):
 
         pestanas = ttk.Notebook(self)
         pestanas.pack(fill="both", expand=True, padx=16, pady=(14, 0))
-        erp, fia, fdr = (ttk.Frame(pestanas, padding=(18, 14)) for _ in range(3))
-        for marco, titulo in ((erp, "  ERP  "), (fia, "  IA (OpenAI)  "), (fdr, "  Google Drive  ")):
+        erp, fia, fdr, fpr = (ttk.Frame(pestanas, padding=(18, 14)) for _ in range(4))
+        for marco, titulo in ((erp, "  ERP  "), (fia, "  IA (OpenAI)  "), (fdr, "  Google Drive  "),
+                              (fpr, "  Actualizar  ")):
             marco.columnconfigure(1, weight=1)
             pestanas.add(marco, text=titulo)
 
@@ -299,6 +321,19 @@ class DialogoConfig(tk.Toplevel):
 
         # --- Google Drive ---
         self._armar_drive(fdr)
+
+        # --- Actualizar el programa desde GitHub ---
+        ttk.Label(fpr, text=f"Versión instalada: {VERSION}", style="Negrita.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(fpr, text="Busca en GitHub si hay una versión nueva de FacturasIA. Si la hay, la baja, cierra el "
+                            "programa y lo vuelve a abrir actualizado (la configuración y los datos no se tocan).",
+                  style="Suave.TLabel", wraplength=470, justify="left").grid(row=1, column=0, columnspan=2,
+                                                                            sticky="w", pady=(6, 10))
+        self.b_actualizar_prog = ttk.Button(fpr, text="🔄  Buscar actualización", style="Principal.TButton",
+                                            command=self._buscar_actualizacion)
+        self.b_actualizar_prog.grid(row=2, column=0, sticky="w")
+        self.barra_act = ttk.Progressbar(fpr, mode="determinate", maximum=1000)
+        self.lbl_act = ttk.Label(fpr, wraplength=470, justify="left")
+        self.lbl_act.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
         pie = ttk.Frame(self, padding=(16, 10, 16, 14))
         pie.pack(fill="x")
@@ -455,6 +490,89 @@ class DialogoConfig(tk.Toplevel):
                                 google_cuenta="", drive_carpeta_id="", drive_carpeta_nombre="", drive_subcarpetas={})
             self._pintar_drive()
 
+    # ---------- actualizar el programa ----------
+    def _buscar_actualizacion(self):
+        from . import actualizar
+        if self.app.ocupado:
+            messagebox.showinfo("Actualizar", "Hay una carga en curso: actualizá cuando termine.", parent=self)
+            return
+        self.b_actualizar_prog.state(["disabled"])
+        self.lbl_act.config(text="Buscando en GitHub…", foreground=estilo.TEXTO_SUAVE)
+        res = {}
+
+        def buscar():
+            try:
+                res["info"] = actualizar.hay_nueva()
+            except Exception as e:
+                res["error"] = e
+
+        self._esperar_hilo(buscar, lambda: self._encontrada(res))
+
+    def _encontrada(self, res):
+        from . import actualizar
+        self.b_actualizar_prog.state(["!disabled"])
+        if "error" in res:
+            self.lbl_act.config(text=f"✖ {res['error']}", foreground=estilo.ROJO)
+            return
+        info = res.get("info")
+        if not info:
+            self.lbl_act.config(text=f"✔ Ya tenés la última versión ({VERSION}).", foreground=estilo.VERDE)
+            return
+        notas = f"\n\nNovedades:\n{info['notas'].strip()}" if info["notas"].strip() else ""
+        if not actualizar.es_exe():
+            self.lbl_act.config(text=f"Hay una versión nueva ({info['version']}), pero esto no es el .exe: "
+                                     "no se puede reemplazar solo.", foreground=estilo.ROJO)
+            return
+        if not messagebox.askyesno("Actualizar", f"Hay una versión nueva: {info['version']} (tenés {VERSION})."
+                                   f"{notas}\n\nSe baja (unos {info['tamano'] // 1048576} MB), FacturasIA se cierra "
+                                   "y se vuelve a abrir solo. ¿Actualizar ahora?", parent=self):
+            self.lbl_act.config(text=f"Versión {info['version']} disponible.", foreground=estilo.TEXTO_SUAVE)
+            return
+        self.b_actualizar_prog.state(["disabled"])
+        self.barra_act.grid(row=3, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        progreso, res2 = {"hecho": 0, "total": info["tamano"]}, {}
+
+        def bajar():
+            try:
+                res2["nuevo"] = actualizar.bajar(info, lambda h, t: progreso.update(hecho=h, total=t or progreso["total"]))
+            except Exception as e:
+                res2["error"] = e
+
+        def mostrar():
+            if progreso["total"]:
+                self.barra_act.config(value=int(progreso["hecho"] / progreso["total"] * 1000))
+                self.lbl_act.config(text=f"Bajando la versión {info['version']}: "
+                                         f"{progreso['hecho'] // 1048576} de {progreso['total'] // 1048576} MB…",
+                                    foreground=estilo.TEXTO_SUAVE)
+
+        def listo():
+            if "error" in res2:
+                self.b_actualizar_prog.state(["!disabled"])
+                self.barra_act.grid_forget()
+                self.lbl_act.config(text=f"✖ {res2['error']}", foreground=estilo.ROJO)
+                return
+            self.lbl_act.config(text="Listo: FacturasIA se cierra y se vuelve a abrir actualizado…",
+                                foreground=estilo.VERDE)
+            self.update()
+            actualizar.reemplazar_y_reabrir(res2["nuevo"])
+            self.app.after(800, lambda: self.app._salir(forzar=True))
+
+        self._esperar_hilo(bajar, listo, mostrar)
+
+    def _esperar_hilo(self, trabajo, al_terminar, mientras=None):
+        hilo = threading.Thread(target=trabajo, daemon=True)
+        hilo.start()
+
+        def esperar():
+            if hilo.is_alive():
+                if mientras:
+                    mientras()
+                self.after(200, esperar)
+            elif self.winfo_exists():
+                al_terminar()
+
+        esperar()
+
     # ---------- ERP e IA ----------
     def _valores(self) -> dict:
         d = {k: v.get().strip() for k, v in self.v.items()}
@@ -499,6 +617,7 @@ class DialogoConfig(tk.Toplevel):
         self.app.cfg.update(d)
         config.guardar_config(self.app.cfg)
         self.app._mostrar_usuario()
+        contador.definir_usuario(d["usuario_erp"])
         if reabrir:
             self.app.trabajador.pedidos.put(("_reiniciar", ()))  # la próxima conexión usa los datos nuevos
         self.destroy()
