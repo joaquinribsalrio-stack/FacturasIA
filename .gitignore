@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Build (PyInstaller)
+build/
+dist/
+*.spec
+*.exe
+
+# Credenciales: config.json guarda la clave del ERP y la de OpenAI
+config.json
+.env
+*.key
+
+# Datos locales de cada PC
+estado_cargas.json
+comprobantes.json
+cola_manual.json
+facturas_aprendidas.json
+equivalencias.json
+facturas_unidas/
+capturas/
+logs/
+*.tmp
+*.log
+drive_descargas/
+separadas/
+contador_local.json
+ncs_pendientes.json
+# Token de GitHub de la app (se mete en el .exe al compilar, nunca en el repositorio)
+github_token.txt
+facturas_ia/secreto.py
+ncs_pendientes/
