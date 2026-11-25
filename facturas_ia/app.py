@@ -30,6 +30,8 @@ class App(tk.Tk):
         self.ocs, self.maestros = [], None
         self.ocupado = False
         self.panel = None
+        self.panel_rec = None  # pantalla «Recepciones»
+        self.trabajo = "facturas"  # qué pantalla tiene la carga en curso (para la barra de progreso)
         self.eventos = queue.Queue()
         self.trabajador = Trabajador(self)
         self.trabajador.start()
@@ -83,7 +85,7 @@ class App(tk.Tk):
         """Pantalla de bienvenida: un solo botón para empezar."""
         for w in self.fr_principal.winfo_children():
             w.destroy()
-        self.panel = None
+        self.panel = self.panel_rec = None
         self.b_actualizar.pack_forget()
         self._mostrar_usuario()
         caja = tk.Frame(self.fr_principal, bg=estilo.SUPERFICIE, highlightthickness=1,
@@ -134,11 +136,18 @@ class App(tk.Tk):
         from .ventana import PanelFacturas
         if self.panel:
             self.panel.recargar_maestros()
+            if self.panel_rec:
+                self.panel_rec.pintar_ocs()
             return
         for w in self.fr_principal.winfo_children():
             w.destroy()
-        self.panel = PanelFacturas(self.fr_principal, self)
-        self.panel.pack(fill="both", expand=True)
+        from .ventana_recepciones import PanelRecepciones
+        pestanas = ttk.Notebook(self.fr_principal)
+        pestanas.pack(fill="both", expand=True, pady=(6, 0))
+        self.panel = PanelFacturas(pestanas, self)
+        self.panel_rec = PanelRecepciones(pestanas, self)
+        pestanas.add(self.panel, text="   🧾  Facturas   ")
+        pestanas.add(self.panel_rec, text="   📦  Recepciones   ")
         self.b_actualizar.pack(side="right", padx=(0, 10))
 
     def _ver_registro(self):
@@ -175,12 +184,18 @@ class App(tk.Tk):
                         messagebox.showerror("ERP", f"No se pudo conectar con el ERP:\n\n{dato}", parent=self)
                 elif tipo == "recalcular":
                     self.ocs = dato
+                    if self.panel_rec:
+                        self.panel_rec.pintar_ocs()
+                elif tipo == "recepcion":
+                    if self.panel_rec:
+                        self.panel_rec.actualizar_item(*dato)
                 elif tipo == "fila":
                     if self.panel:
                         self.panel.actualizar_item(*dato)
                 elif tipo == "progreso":
-                    if self.panel:
-                        self.panel.progreso(*dato)
+                    destino = self.panel_rec if self.trabajo == "recepciones" else self.panel
+                    if destino:
+                        destino.progreso(*dato)
                 elif tipo == "resumen":
                     texto, hubo_fallas = dato
                     (messagebox.showwarning if hubo_fallas else messagebox.showinfo)(
@@ -190,6 +205,9 @@ class App(tk.Tk):
                     self._sincronizar_contador(repetir=False)
                     if self.panel:
                         self.panel.terminado()
+                    if self.panel_rec:
+                        self.panel_rec.terminado()
+                    self.trabajo = "facturas"
         except queue.Empty:
             pass
         self.after(150, self._procesar_eventos)

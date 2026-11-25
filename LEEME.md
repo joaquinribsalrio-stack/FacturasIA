@@ -75,6 +75,19 @@ Las facturas que escaneás (por ejemplo con el escáner de la app de Drive del c
 Las facturas bajadas quedan copiadas en `drive_descargas/`. El permiso se puede quitar cuando quieras en
 myaccount.google.com › Seguridad › Apps con acceso a tu cuenta.
 
+## Recepciones (pestaña 📦 Recepciones)
+
+Muestra las OC del ERP con mercadería por recibir (sin recepción o con recepción parcial).
+
+1. Elegí la OC (podés buscar por proveedor, número o producto, y filtrar por centro).
+2. En **Qué llegó** viene puesto *todo lo pendiente*. Si llegó menos de algo, doble clic en ese producto y
+   poné la cantidad (o **Nada** y cargás solo lo que vino).
+3. Fecha, lote (opcional) y **📎 Remito…** (foto o PDF). Sin remito se adjunta una hoja que lo aclara,
+   porque el ERP lo exige.
+4. **➕ Agregar a la lista**. La lista queda guardada aunque cierres el programa.
+5. **▶ Recepcionar todas**: las carga en el ERP una por una (con barra de progreso) y revisa en la base que
+   hayan quedado. Si una falla, queda en la lista; al reintentarla se recibe solo lo que falte, nunca dos veces.
+
 ## Actualizaciones y contador (GitHub)
 
 FacturasIA se actualiza solo desde el repositorio privado `joaquinribsalrio-stack/FacturasIA`:

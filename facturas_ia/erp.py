@@ -31,7 +31,8 @@ JS_MAPEO_OC = r"""o => ({
   total: (o.lineas || []).reduce((s, l) => s + (Number(l.cantidadPedida) || 0) * (Number(l.precioUnitario) || 0), 0),
   pagos: (o.pagos || []).map(p => ({fecha: p.fecha || p.ordenFecha || '', medio: p.medio || '', monto: Number(p.monto) || 0})),
   lineas: (o.lineas || []).map(l => ({categoria: l.categoria || '', producto: l.producto || '',
-                                      cantidad: Number(l.cantidadPedida) || 0, precio: Number(l.precioUnitario) || 0}))
+                                      cantidad: Number(l.cantidadPedida) || 0, precio: Number(l.precioUnitario) || 0,
+                                      recibida: Number(l.cantidadRecibida) || 0, unidad: l.unidad || ''}))
 })"""
 JS_OCS = f"() => OCS.map({JS_MAPEO_OC})"
 JS_UNA_OC = f"id => {{ const o = OCS.find(x => x.id === id); return o ? ({JS_MAPEO_OC})(o) : null; }}"
@@ -62,6 +63,7 @@ JS_BASE = r"""async id => {
   const lineas = P(d.lineas), remitos = P(d.remitos), facturas = P(d.facturas), pagos = P(d.pagos);
   return {ok: true,
     recibida: lineas.length > 0 && lineas.every(l => (Number(l.cantidadRecibida) || 0) >= (Number(l.cantidadPedida) || 0)),
+    recibidas: lineas.map(l => Number(l.cantidadRecibida) || 0),
     nFacturas: facturas.filter(f => f.tipo !== 'nc').length,
     ncs: facturas.filter(f => f.tipo === 'nc').map(f => f.numero || ''),
     pagado: pagos.reduce((s, p) => s + (Number(p.monto) || 0), 0),
@@ -522,6 +524,48 @@ class ERP:
         self._esperar(oc_id, "o.lineas.every(l => (Number(l.cantidadRecibida) || 0) >= (Number(l.cantidadPedida) || 0))",
                       "la recepción", confirmar=False)
         self._esperar_archivo_en_base(oc_id, "la recepción", lambda b: b["recibida"])
+
+    def recepcionar(self, oc_id: str, objetivo: list[float], fecha: str, archivo: Path, lote: str = "",
+                    avance=None) -> dict:
+        """Recepción (total o parcial) de una OC que ya está en el ERP, desde la pantalla de recepciones.
+
+        objetivo: cuánto tiene que quedar recibido en total de cada línea (lo que ya había + esta entrega).
+        Se recibe solo lo que falta para llegar: si un intento anterior quedó a medias, no se recibe dos veces.
+        """
+        oc = self.leer_oc(oc_id)
+        if not oc:
+            raise ErrorCarga("La OC ya no está en el ERP (¿se borró?).")
+        if oc["estado"] not in ("Emitida", "Recibida"):
+            raise ErrorCarga(f"La OC {oc['numero']} está «{oc['estado']}»: el ERP ya no acepta recepciones.")
+        actuales = [l["recibida"] for l in oc["lineas"]]
+        if len(objetivo) != len(actuales):
+            raise ErrorCarga(f"La OC {oc['numero']} cambió sus renglones: volvé a armar esta recepción.")
+        entrega = [round(max(0.0, o - a), 4) for o, a in zip(objetivo, actuales)]
+        if not any(entrega):
+            self.log(f"  La {oc['numero']} ya tenía recibido todo esto.")
+            return oc
+        if not archivo.exists():
+            raise ErrorCarga(f"No existe el archivo del remito: {archivo}")
+        avance and avance("recepción")
+        self._abrir_oc(oc_id)
+        self._ver_paso("#recFecha", oc_id, 2)
+        p = self.page
+        p.fill("#recFecha", fecha)
+        p.fill("#recResp", config.responsable(self.cfg))
+        if lote and p.locator("#recLote").count():
+            p.fill("#recLote", lote)
+        for i, cant in enumerate(entrega):
+            p.fill(f"#rec{i}", _num(cant))
+        p.set_input_files("#remFile", str(archivo))
+        p.locator('.drawer.show button[onclick^="addRemito"]').first.click()
+        meta = [round(a + c - 0.001, 4) for a, c in zip(actuales, entrega)]
+        self._esperar(oc_id, f"{meta}.every((m, i) => (Number((o.lineas[i] || {{}}).cantidadRecibida) || 0) >= m)",
+                      "la recepción", confirmar=False)
+        avance and avance("guardando el remito")
+        self._esperar_archivo_en_base(oc_id, "la recepción",
+                                      lambda b: all(r >= m for r, m in zip(b.get("recibidas", []), meta)))
+        self._cerrar_drawer()
+        return self.leer_oc(oc_id)
 
     def _factura(self, oc_id: str, mov, fac: dict, vencimiento: str, archivo: Path):
         self._abrir_oc(oc_id)

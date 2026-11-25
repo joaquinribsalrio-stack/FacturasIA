@@ -314,3 +314,66 @@ class Trabajador(threading.Thread):
             faltan = erp.existe_en_maestros(provs, prods)
             if faltan:
                 self.log("⚠ No quedaron en el maestro: " + ", ".join(faltan) + ". Revisalos en Maestros.")
+
+    # ---------- recepciones (pantalla «Recepciones») ----------
+    def recepciones(self, lista: list[dict], demo: bool):
+        """Recepciona una por una las de la lista y después revisa en la base que hayan quedado.
+
+        Cada item: {id, oc_id, numero, proveedor, objetivo (recibido total por línea), fecha, archivo, lote}.
+        Avisa a la ventana con ("recepcion", (id, texto)) y con la barra de progreso.
+        """
+        prog = Progreso(self.app.eventos)
+        for it in lista:
+            prog.plan(it["id"], 2)
+        prog.sumar(len(lista), "Abriendo el ERP…")  # la verificación final de cada una
+        erp = self._sesion(demo)
+        hechas, fallidas = [], []
+        for it in lista:
+            texto = f"{it['numero']} {it['proveedor']}"
+
+            def avance(paso, it=it, texto=texto):
+                self.app.eventos.put(("recepcion", (it["id"], f"⏳ {paso}…")))
+                prog.paso(it["id"], f"{texto}: {paso}")
+
+            for intento in (1, 2, 3):
+                try:
+                    erp.recepcionar(it["oc_id"], it["objetivo"], it["fecha"], Path(it["archivo"]), it.get("lote", ""),
+                                    avance)
+                    hechas.append(it)
+                    break
+                except Exception as e:
+                    ruta = erp._captura(f"error_recepcion_{it['numero']}")
+                    self._log_archivo(traceback.format_exc())
+                    self.log(f"  {texto}: intento {intento} falló ({e}). Captura: {ruta.name}")
+                    it["error"] = str(e)
+                    if demo or isinstance(e, ErrorCarga) and ("ya no" in str(e) or "cambió" in str(e)
+                                                              or "No existe" in str(e)):
+                        break  # no se arregla reintentando
+                    erp.recargar()
+            if it not in hechas:
+                fallidas.append(it)
+                self.app.eventos.put(("recepcion", (it["id"], f"❌ {it.get('error', 'error')}")))
+            prog.completar(it["id"], f"{texto}: lista")
+        # Control final: se recarga el ERP desde la base y se mira cada OC
+        if hechas:
+            prog.sumar(0, "Verificando en la base del ERP…")
+            if not demo:
+                time.sleep(2)
+            erp.recargar()
+        for it in hechas:
+            oc = erp.leer_oc(it["oc_id"])
+            ok = bool(oc) and all(l["recibida"] >= m - 0.001 for l, m in zip(oc["lineas"], it["objetivo"]))
+            self.app.eventos.put(("recepcion", (it["id"], f"✅ {it['numero']} recepcionada" if ok else
+                                                "❌ no quedó en la base: volvé a recepcionarla")))
+            prog.avanzar(1, f"Verificado: {it['numero']}")
+            if not ok:
+                fallidas.append(it)
+        prog.avanzar(len(fallidas) - sum(1 for it in fallidas if it in hechas))  # las que no se verificaron
+        bien = len(hechas) - sum(1 for it in fallidas if it in hechas)
+        resumen = f"✅ {bien} recepción(es) cargadas y verificadas en la base del ERP."
+        if fallidas:
+            resumen += f"\n\n❌ {len(fallidas)} NO quedaron:\n" + "\n".join(
+                f"• {it['numero']} {it['proveedor']}: {it.get('error') or 'no quedó en la base'}" for it in fallidas)
+            resumen += "\n\nQuedan en la lista: al volver a recepcionarlas se recibe solo lo que falte."
+        self.app.eventos.put(("resumen", (resumen, bool(fallidas))))
+        self.app.eventos.put(("recalcular", erp.leer_ocs()))

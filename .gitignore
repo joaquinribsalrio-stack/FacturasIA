@@ -34,3 +34,5 @@ github_token.txt
 facturas_ia/secreto.py
 ncs_pendientes/
 novedades.txt
+recepciones_lista.json
+remitos/
