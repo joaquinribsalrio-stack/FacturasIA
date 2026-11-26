@@ -140,9 +140,16 @@ class PanelRecepciones(ttk.Frame):
                      "(el ERP lo exige).").grid(row=0, column=4, sticky="w")
         self.lbl_remito = ttk.Label(datos, style="Suave.TLabel")
         self.lbl_remito.grid(row=0, column=5, sticky="w", padx=8)
-        self.b_agregar = ttk.Button(datos, text="➕  Agregar a la lista", style="Principal.TButton",
+        acciones = ttk.Frame(datos)  # renglón propio: entra aunque el panel sea angosto
+        acciones.grid(row=1, column=0, columnspan=6, sticky="e", pady=(8, 0))
+        self.b_agregar = ttk.Button(acciones, text="➕  Agregar a la lista", style="Principal.TButton",
                                     command=self._agregar)
-        self.b_agregar.grid(row=0, column=6, sticky="e")
+        self.b_agregar.grid(row=0, column=1, sticky="e")
+        self.b_otra = estilo.ayuda(
+            ttk.Button(acciones, text="➕  Agregar y cargar otro remito", command=self._agregar_y_otra),
+            "Agrega esta entrega a la lista y deja la misma OC lista para la siguiente entrega, con su propio remito.")
+        self.b_otra.grid(row=0, column=0, sticky="e", padx=(0, 8))
+        self.b_otra.grid_remove()
         self.tabla_lin.marco.pack(fill="both", expand=True, pady=(6, 4))
         return det
 
@@ -223,48 +230,91 @@ class PanelRecepciones(ttk.Frame):
         sel = self.tabla_ocs.selection()
         return self._oc(sel[0]) if sel else None
 
+    # ---------- entregas de una OC ----------
+    def _en_lista(self, oc_id: str) -> list[dict]:
+        """Entregas de esa OC que están en la lista y todavía no se cargaron (en orden)."""
+        return [it for it in self.lista if it["oc_id"] == oc_id and not it.get("ok")]
+
+    def _base(self, oc: dict) -> list[float]:
+        """Lo que va a quedar recibido de cada línea con las entregas que ya están en la lista."""
+        base = [l.get("recibida", 0) for l in oc["lineas"]]
+        for it in self._en_lista(oc["id"]):
+            base = [max(b, o) for b, o in zip(base, it["objetivo"])]
+        return base
+
+    def _pend(self, oc: dict) -> list[float]:
+        return [max(0.0, l["cantidad"] - b) for l, b in zip(oc["lineas"], self._base(oc))]
+
+    def _rehacer_objetivos(self, oc_id: str):
+        """Si se quitó una entrega, las que siguen de esa OC se recalculan con lo suyo (no se suman dos veces)."""
+        oc = self._oc(oc_id)
+        if not oc:
+            return
+        base = [l.get("recibida", 0) for l in oc["lineas"]]
+        for it in self._en_lista(oc_id):
+            entrega = it.get("entrega") or [max(0.0, o - b) for o, b in zip(it["objetivo"], base)]
+            it["objetivo"] = [round(b + e, 4) for b, e in zip(base, entrega)]
+            base = it["objetivo"]
+
     def _mostrar_oc(self):
         oc = self._actual()
         self.tabla_lin.delete(*self.tabla_lin.get_children())
         if not oc:
             self.lbl_oc.config(text="Elegí una OC de la lista.")
             self.lbl_remito.config(text="")
+            self.b_otra.grid_remove()
             return
-        pend = pendientes(oc)
+        pend = self._pend(oc)
         ahora = self.a_recibir.setdefault(oc["id"], list(pend))
-        self.lbl_oc.config(text=f"{oc['numero']} · {oc['proveedor']} · {oc['centro']}")
+        ya = len(self._en_lista(oc["id"]))
+        self.lbl_oc.config(text=f"{oc['numero']} · {oc['proveedor']} · {oc['centro']}"
+                                + (f"   ·   {ya} entrega(s) ya en la lista: esta es la entrega {ya + 1}" if ya else ""))
         for i, (l, p, a) in enumerate(zip(oc["lineas"], pend, ahora)):
             self.tabla_lin.insert("", "end", iid=str(i), tags=("cambiado",) if abs(a - p) > 0.0001 else (), values=(
                 l["producto"], l.get("unidad", ""), _cant(l["cantidad"]), _cant(l.get("recibida", 0)), _cant(p),
                 _cant(a)))
         r = self.remito.get(oc["id"])
         self.lbl_remito.config(text=("📎 " + Path(r).name) if r else "sin remito")
+        # Si la cantidad no es la pendiente, hay (o puede haber) otra entrega: botón para cargar el siguiente remito
+        if any(abs(a - p) > 0.0001 for a, p in zip(ahora, pend)):
+            self.b_otra.grid()
+        else:
+            self.b_otra.grid_remove()
 
     def _editar_linea(self):
         oc, sel = self._actual(), self.tabla_lin.selection()
         if not oc or not sel:
             return
         i = int(sel[0])
-        p = pendientes(oc)[i]
+        p = self._pend(oc)[i]
         v = simpledialog.askfloat("Recibe ahora", f"{oc['lineas'][i]['producto']}\n\nPendiente: {_cant(p)}. "
-                                                  "¿Cuánto llegó?", parent=self, minvalue=0, maxvalue=p,
+                                                  "¿Cuánto llegó en esta entrega?", parent=self, minvalue=0,
                                   initialvalue=self.a_recibir[oc["id"]][i])
-        if v is not None:
-            self.a_recibir[oc["id"]][i] = round(v, 4)
-            self._mostrar_oc()
+        if v is None:
+            return
+        if v > p + 0.0001 and not messagebox.askyesno(
+                "Recibe ahora", f"Llegó {_cant(v)} y quedaba pendiente {_cant(p)}: se va a recibir MÁS de lo pedido. "
+                                "¿Es correcto?", parent=self):
+            return
+        cambio = abs(v - self.a_recibir[oc["id"]][i]) > 0.0001
+        self.a_recibir[oc["id"]][i] = round(v, 4)
+        self._mostrar_oc()
+        # Cambió lo que llegó: cada entrega lleva su remito, se pide en el momento
+        if cambio and not self.remito.get(oc["id"]):
+            self._elegir_remito(f"Remito de esta entrega de {oc['numero']} (Cancelar = sin remito)")
 
     def _todo(self, todo: bool):
         oc = self._actual()
         if oc:
-            self.a_recibir[oc["id"]] = pendientes(oc) if todo else [0.0] * len(oc["lineas"])
+            self.a_recibir[oc["id"]] = self._pend(oc) if todo else [0.0] * len(oc["lineas"])
             self._mostrar_oc()
 
-    def _elegir_remito(self):
+    def _elegir_remito(self, titulo: str = ""):
         oc = self._actual()
         if not oc:
             messagebox.showinfo("Recepciones", "Elegí primero la OC.", parent=self)
             return
-        ruta = filedialog.askopenfilename(parent=self, title=f"Remito de {oc['numero']}",
+        ruta = filedialog.askopenfilename(parent=self, title=titulo or f"Remito de {oc['numero']}",
                                           filetypes=[("Remito (foto o PDF)", "*.jpg *.jpeg *.png *.pdf")])
         if ruta:
             if Path(ruta).stat().st_size > 12 * 1024 * 1024:
@@ -273,24 +323,36 @@ class PanelRecepciones(ttk.Frame):
             self.remito[oc["id"]] = ruta
             self._mostrar_oc()
 
-    def _agregar(self):
+    def _agregar_y_otra(self):
+        """Agrega esta entrega y deja la misma OC lista para la siguiente (con su propio remito)."""
+        oc = self._actual()
+        if not oc or not self._agregar():
+            return
+        self.tabla_ocs.selection_set(oc["id"])
+        self.tabla_ocs.see(oc["id"])
+        self._mostrar_oc()
+        if not any(self._pend(oc)):
+            messagebox.showinfo("Recepciones", f"Con lo que está en la lista ya no queda nada pendiente de la "
+                                               f"{oc['numero']}. Si llegó más, cambiá la cantidad con doble clic.",
+                                parent=self)
+            return
+        self._elegir_remito(f"Remito de la siguiente entrega de {oc['numero']} (Cancelar = sin remito)")
+
+    def _agregar(self) -> bool:
         oc = self._actual()
         if not oc:
             messagebox.showinfo("Recepciones", "Elegí una OC de la lista.", parent=self)
-            return
-        ahora = self.a_recibir.get(oc["id"]) or pendientes(oc)
+            return False
+        pend = self._pend(oc)
+        ahora = self.a_recibir.get(oc["id"]) or pend
         if not any(ahora):
             messagebox.showinfo("Recepciones", "No hay nada para recibir: poné al menos una cantidad.", parent=self)
-            return
+            return False
         try:
             fecha = parse_fecha(self.v_fecha.get())
         except ValueError:
             messagebox.showerror("Recepciones", "La fecha tiene que ser dd/mm/aaaa.", parent=self)
-            return
-        previa = next((it for it in self.lista if it["oc_id"] == oc["id"] and not it.get("ok")), None)
-        if previa and not messagebox.askyesno("Recepciones", f"La {oc['numero']} ya está en la lista. "
-                                                             "¿Reemplazarla por esta?", parent=self):
-            return
+            return False
         id_ = uuid.uuid4().hex[:10]
         archivo = self.remito.get(oc["id"])
         if archivo:  # se guarda una copia: el original puede moverse o borrarse antes de recepcionar
@@ -298,16 +360,20 @@ class PanelRecepciones(ttk.Frame):
             copia = CARPETA_REMITOS / f"{id_}{Path(archivo).suffix.lower()}"
             shutil.copy2(archivo, copia)
             archivo = str(copia)
-        pend = pendientes(oc)
-        completo = all(abs(a - p) < 0.0001 for a, p in zip(ahora, pend))
+        n = len(self._en_lista(oc["id"])) + 1
+        if all(abs(a - p) < 0.0001 for a, p in zip(ahora, pend)):
+            que = "todo lo pendiente"
+        elif any(a > p + 0.0001 for a, p in zip(ahora, pend)):
+            que = "más de lo pedido"
+        else:
+            que = f"parcial ({sum(1 for a, p in zip(ahora, pend) if a < p - 0.0001)} producto(s) con menos)"
+        if n > 1:
+            que = f"entrega {n}: {que}"
         item = {"id": id_, "oc_id": oc["id"], "numero": oc["numero"], "proveedor": oc["proveedor"],
                 "centro": oc["centro"], "fecha": fecha.isoformat(), "lote": self.v_lote.get().strip(),
-                "objetivo": [round(l.get("recibida", 0) + a, 4) for l, a in zip(oc["lineas"], ahora)],
-                "que": ("todo lo pendiente" if completo else
-                        f"parcial ({sum(1 for a, p in zip(ahora, pend) if a < p - 0.0001)} producto(s) con menos)"),
-                "archivo": archivo or "", "con_remito": bool(archivo), "estado": "", "ok": False}
-        if previa:
-            self.lista.remove(previa)
+                "entrega": [round(a, 4) for a in ahora],
+                "objetivo": [round(b + a, 4) for b, a in zip(self._base(oc), ahora)],
+                "que": que, "archivo": archivo or "", "con_remito": bool(archivo), "estado": "", "ok": False}
         self.lista.append(item)
         self._guardar()
         self.a_recibir.pop(oc["id"], None)
@@ -315,6 +381,7 @@ class PanelRecepciones(ttk.Frame):
         self.v_lote.set("")
         self._pintar_lista()
         self.pintar_ocs()
+        return True
 
     # ---------- lista ----------
     def _guardar(self):
@@ -339,7 +406,10 @@ class PanelRecepciones(ttk.Frame):
         if self.app.ocupado and any(not it.get("ok") for it in self.lista if it["id"] in sel):
             messagebox.showinfo("Recepciones", "Esperá a que termine la carga.", parent=self)
             return
+        ocs = {it["oc_id"] for it in self.lista if it["id"] in sel}
         self.lista = [it for it in self.lista if it["id"] not in sel]
+        for oc_id in ocs:  # las entregas que siguen de esa OC se recalculan
+            self._rehacer_objetivos(oc_id)
         self._guardar()
         self._pintar_lista()
         self.pintar_ocs()

@@ -85,6 +85,10 @@ Muestra las OC del ERP con mercadería por recibir (sin recepción o con recepci
 3. Fecha, lote (opcional) y **📎 Remito…** (foto o PDF). Sin remito se adjunta una hoja que lo aclara,
    porque el ERP lo exige.
 4. **➕ Agregar a la lista**. La lista queda guardada aunque cierres el programa.
+   **Varias entregas (varios remitos):** cada entrega lleva su remito. Si cambiás una cantidad (llegó menos, o
+   más de lo pedido), el programa te pide el remito de esa entrega en el momento y aparece
+   **➕ Agregar y cargar otro remito**: agrega esta entrega y deja la misma OC lista para la siguiente (con lo
+   que falta) y te pide su remito. Las entregas de una OC se cargan en orden, cada una con su archivo.
 5. **▶ Recepcionar todas**: las carga en el ERP una por una (con barra de progreso) y revisa en la base que
    hayan quedado. Si una falla, queda en la lista; al reintentarla se recibe solo lo que falte, nunca dos veces.
 
