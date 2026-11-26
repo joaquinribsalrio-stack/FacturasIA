@@ -177,9 +177,41 @@ def qr_desde_url(url: str) -> dict | None:
         datos += "=" * (-len(datos) % 4)
         crudo = (base64.urlsafe_b64decode(datos) if "-" in datos or "_" in datos else base64.b64decode(datos)).decode()
         # Algunos emisores (ej. Correo Argentino) ponen ceros adelante: "nroCmp":00498788 no es JSON válido
-        return json.loads(re.sub(r":\s*0+(?=\d)", ":", crudo))
+        return normalizar_qr(json.loads(re.sub(r":\s*0+(?=\d)", ":", crudo)))
     except Exception:
         return None
+
+
+# Nombre estándar de ARCA de cada dato del QR, por su nombre en minúsculas
+_CLAVES_QR = {k.lower(): k for k in ("ver", "fecha", "cuit", "ptoVta", "tipoCmp", "nroCmp", "importe", "moneda",
+                                     "ctz", "tipoDocRec", "nroDocRec", "tipoCodAut", "codAut")}
+
+
+def normalizar_qr(d) -> dict | None:
+    """El QR con el formato de ARCA aunque el emisor lo arme distinto (ej. IFCO: dentro de una lista, nombres en
+    minúscula, fecha 20261031, número "A00040-00081006", importes como texto con espacios)."""
+    if isinstance(d, list):
+        d = next((x for x in d if isinstance(x, dict)), None)
+    if not isinstance(d, dict):
+        return None
+    q = {_CLAVES_QR.get(str(k).lower(), k): v for k, v in d.items()}
+    f = str(q.get("fecha") or "").strip()
+    if re.fullmatch(r"\d{8}", f):
+        q["fecha"] = f"{f[:4]}-{f[4:6]}-{f[6:]}"
+    for k in ("cuit", "ptoVta", "tipoCmp", "nroCmp", "tipoDocRec", "nroDocRec"):
+        v = q.get(k)
+        if isinstance(v, str):
+            digitos = re.findall(r"\d+", v)
+            if digitos:  # "A00040-00081006" -> 81006 (el número va al final)
+                q[k] = int(digitos[-1])
+    for k in ("importe", "ctz"):
+        v = q.get(k)
+        if isinstance(v, str):
+            try:
+                q[k] = float(v.strip().replace(",", "."))
+            except ValueError:
+                pass
+    return q
 
 
 def limpiar_ocr(texto: str) -> str:
