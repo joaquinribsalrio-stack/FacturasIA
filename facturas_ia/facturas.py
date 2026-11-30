@@ -644,7 +644,46 @@ def parsear(texto: str, archivo: str, qr: dict | None, tolerante: bool = False) 
     return f
 
 
+def _desc_por_renglones(f: Factura, descuento: float) -> bool:
+    """El descuento del pie es un mismo % (ej. 10 %) de casi todos los renglones, y algunos no lo tienen (ej. el
+    aluminio con 0 %): la IA trajo los importes sin descontar. Se busca ese % y a qué renglones se aplica
+    (todos, todos menos uno o todos menos dos) y se descuenta solo en esos; los demás quedan sin descuento.
+    Así no se reparte el descuento parejo entre todos (que daría, por ejemplo, 8 % en cada uno)."""
+    items = f.items
+    if len(items) < 2 or any(abs(it.subtotal - it.cantidad * it.precio) > 1 for it in items):
+        return False  # solo si ningún renglón viene descontado
+    n = len(items)
+    tol = max(1.0, 0.02 * n)  # cada renglón redondea a centavos
+    usados = [it.bonif for it in items if it.bonif > 0]
+    pcts = sorted(set(usados), key=lambda x: -usados.count(x))
+    pcts += [x for x in (5, 10, 15, 20, 25, 30, 35, 40, 50) if x not in pcts]
+    # primero sin excluir, después excluyendo uno (antes los que la IA leyó con 0 %), después dos
+    orden = sorted(range(n), key=lambda k: items[k].bonif > 0)
+    exclusiones = [()] + [(k,) for k in orden] + [(i, j) for x, i in enumerate(orden) for j in orden[x + 1:]]
+    for ex in exclusiones:
+        base = sum(items[k].subtotal for k in range(n) if k not in ex)
+        for pct in pcts:
+            if abs(base * pct / 100 - descuento) <= tol:
+                for k, it in enumerate(items):
+                    if k in ex:
+                        it.bonif = 0.0
+                    else:
+                        it.bonif = float(pct)
+                        it.subtotal = round(it.cantidad * it.precio * (1 - pct / 100), 2)
+                f.bonif_corregidas = n - len(ex)
+                return True
+    return False
+
+
 def aplicar_descuentos(f: Factura, descuento: float = 0.0) -> None:
+    _aplicar_descuentos(f, descuento)
+    # Un renglón con % de descuento pero con el importe sin descontar: ese % estaba mal leído (no se aplicó)
+    for it in f.items:
+        if it.bonif and abs(it.subtotal - it.cantidad * it.precio) <= 1:
+            it.bonif = 0.0
+
+
+def _aplicar_descuentos(f: Factura, descuento: float = 0.0) -> None:
     """Deja los subtotales de los ítems con TODOS sus descuentos, así la OC suma lo mismo que el neto.
 
     - Bonificación del renglón: si el importe vino sin descontar y descontándolo las cuentas cierran mejor
@@ -679,6 +718,8 @@ def aplicar_descuentos(f: Factura, descuento: float = 0.0) -> None:
     # se leyó mal: queda el aviso de que no cierran las cuentas).
     desc_renglones = sum(max(0.0, i.cantidad * i.precio - i.subtotal) for i in f.items)
     if abs(descuento - desc_renglones) <= max(1.0, descuento * 0.01) or abs(suma - descuento - f.neto) > tolerancia:
+        return
+    if _desc_por_renglones(f, descuento):
         return
     factor = (suma - descuento) / suma
     for it in f.items:

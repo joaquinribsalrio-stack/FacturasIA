@@ -63,8 +63,9 @@ Reglas:
   cuit_receptor. Si figura "CLIENTE: 496393 TUYA S.A." y también "NOMBRE FANTASIA: RIBS AL RIO", receptor es la
   razón social (TUYA S.A.), no el nombre de fantasía.
 - items: un renglón por producto o servicio, en el orden de la factura. cantidad y precio_unitario como están impresos.
-  bonificacion_pct: % de descuento o bonificación del renglón (0 si no hay). subtotal: importe final del renglón tal
-  como está impreso (ya con su bonificación). En facturas A, subtotal es SIN IVA; en B y C, como esté impreso (con IVA
+  bonificacion_pct: % de descuento o bonificación DE ESE renglón, leído en su propia columna "% Desc." / "Bonif."
+  (0 si en ese renglón dice 0,00 o no hay; no copies el % de los otros renglones). subtotal: importe final del
+  renglón tal como está impreso (ya con su bonificación). En facturas A, subtotal es SIN IVA; en B y C, como esté impreso (con IVA
   incluido). alicuota_iva: % del renglón (ej. 21), null si no figura.
   Un renglón que es solo un descuento (ej. "Descuento", "Bonificación", "Dto. pronto pago" con importe negativo)
   NO es un ítem: va en descuento_general.
