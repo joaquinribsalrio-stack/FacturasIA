@@ -1,0 +1,26 @@
+{
+ "pc": "sofia-laptop-l0nivhk4",
+ "usuario": "Sofia",
+ "dias": {
+  "2026-11-26": {
+   "lecturas": 11,
+   "solicitudes": 17,
+   "cargadas": 10
+  },
+  "2026-11-27": {
+   "lecturas": 2,
+   "solicitudes": 3,
+   "cargadas": 2
+  },
+  "2026-11-30": {
+   "lecturas": 2,
+   "solicitudes": 5,
+   "cargadas": 1
+  },
+  "2026-12-03": {
+   "lecturas": 7,
+   "solicitudes": 8,
+   "cargadas": 5
+  }
+ }
+}
