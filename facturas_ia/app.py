@@ -341,8 +341,8 @@ class DialogoConfig(tk.Toplevel):
         # --- IA ---
         campo(fia, 0, "Clave de OpenAI", "openai_api_key", show="•",
               ayuda="Se crea en platform.openai.com › API keys (empieza con sk-).")
-        campo(fia, 1, "Modelo", "openai_modelo", ayuda="gpt-5-mini: buen equilibrio entre precio y precisión.\n"
-                                                       "gpt-5-nano: más barato, se equivoca más.")
+        campo(fia, 1, "Modelo", "openai_modelo", ayuda="gpt-6.1-terra: el recomendado (≈ US$ 0,006 por factura).\n"
+                                                       "gpt-5.4-mini: parecido de precio y precisión.")
         self.lbl_ia = ttk.Label(fia, style="Suave.TLabel", wraplength=420, justify="left",
                                 text="Cada factura cuesta centavos de dólar; la imagen se manda a OpenAI.")
         self.lbl_ia.grid(row=2, column=0, columnspan=2, sticky="w", pady=(10, 0))

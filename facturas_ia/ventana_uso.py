@@ -7,7 +7,7 @@ from tkinter import ttk
 from . import contador, estilo, github
 from .ventana import tabla_flexible
 
-COSTO_SOLICITUD = 0.004  # US$ aproximados por solicitud con gpt-5-mini (lo real depende del tamaño de cada factura)
+COSTO_SOLICITUD = 0.006  # US$ aproximados por solicitud con gpt-6.1-terra (lo real depende del tamaño de cada factura)
 
 
 class DialogoUso(tk.Toplevel):

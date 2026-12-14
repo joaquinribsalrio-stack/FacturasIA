@@ -123,7 +123,11 @@ def leer_qr_imagen(img: np.ndarray) -> str:
     url = _zxing(img)
     if url:
         return url
+    import time
+    hasta = time.time() + 10  # OpenCV puede tardar minutos con hojas escaneadas grandes: es solo una ayuda
     for escala in (1.0, 0.5, 0.75, 1.5, 2.0):
+        if time.time() > hasta or max(img.shape) * escala > 6000:
+            continue
         prueba = img if escala == 1.0 else cv2.resize(img, None, fx=escala, fy=escala)
         for detector in (cv2.QRCodeDetector(), cv2.QRCodeDetectorAruco()):
             try:

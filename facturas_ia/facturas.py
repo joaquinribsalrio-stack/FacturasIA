@@ -147,19 +147,26 @@ def leer_qr(ruta: Path) -> dict | None:
         import pypdfium2
         if ruta.suffix.lower() == ".pdf":
             pagina = pypdfium2.PdfDocument(str(ruta))[0]
-            # A baja resolución el QR se detecta pero no se decodifica: se prueba más grande
-            imagenes = (np.array(pagina.render(scale=s).to_pil().convert("L")) for s in (4, 6, 3, 5, 8))
+            # A baja resolución el QR se detecta pero no se decodifica: se prueba más grande (sin pasarse de
+            # ~6000 px: en hojas escaneadas OpenCV puede tardar minutos con imágenes enormes)
+            alto = max(pagina.get_size())
+            imagenes = (np.array(pagina.render(scale=s).to_pil().convert("L")) for s in (4, 6, 3, 5, 8)
+                        if alto * s <= 6000)
         else:
             imagenes = [cv2.imdecode(np.fromfile(str(ruta), dtype=np.uint8), cv2.IMREAD_GRAYSCALE)]
         url = ""
+        import time
+        hasta = time.time() + 12  # como mucho ~12 s buscando el QR: es una ayuda, no imprescindible
         for img in imagenes:
             url, _, _ = cv2.QRCodeDetector().detectAndDecode(img)
-            if url:
+            if url or time.time() > hasta:
                 break
         if not url and ruta.suffix.lower() == ".pdf":
             # PDF escaneado (WhatsApp, celular): el QR sale borroso y solo lo lee zxing con bastante resolución
             from . import ocr
             for s in (4, 6, 3):
+                if time.time() > hasta + 20:
+                    break
                 url = ocr.leer_qr_imagen(np.array(pagina.render(scale=s).to_pil().convert("L")))
                 if url:
                     break

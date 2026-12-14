@@ -15,7 +15,7 @@ from datetime import date
 from pathlib import Path
 
 URL = "https://api.openai.com/v1/chat/completions"
-MODELO = "gpt-5-mini"  # se puede cambiar en Configuración (gpt-5-nano: más barato, menos preciso)
+MODELO = "gpt-6.1-terra"  # se puede cambiar en Configuración (gpt-5.4-mini: parecido de precio y precisión)
 MAX_HOJAS = 6
 MAX_IMAGENES = 12  # hojas + recortes ampliados
 MODOS = {"nunca": "No usar IA", "si_falla": "Solo si la lectura gratis falla", "siempre": "Siempre"}
@@ -185,9 +185,9 @@ def _pedir(cfg: dict, mensajes: list, timeout=120, esfuerzo="low") -> dict:
     cuerpo = {"model": modelo, "messages": mensajes,
               "response_format": {"type": "json_schema",
                                   "json_schema": {"name": "factura", "strict": True, "schema": ESQUEMA}}}
-    # Los modelos que "razonan" (gpt-5, o3, o4…) no aceptan temperature y sí el nivel de razonamiento;
-    # los demás al revés. Si el modelo rechaza alguno, se reintenta sin ese parámetro.
-    if modelo.startswith(("gpt-5", "o1", "o3", "o4")):
+    # Los modelos que "razonan" (gpt-5 en adelante, o1/o3/o4…) no aceptan temperature y sí el nivel de
+    # razonamiento; los viejos (gpt-4…) al revés. Si el modelo rechaza alguno, se reintenta sin ese parámetro.
+    if not modelo.startswith(("gpt-4", "gpt-3", "chatgpt")):
         cuerpo["reasoning_effort"] = esfuerzo
     else:
         cuerpo["temperature"] = 0

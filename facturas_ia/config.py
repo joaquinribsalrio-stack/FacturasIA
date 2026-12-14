@@ -35,7 +35,7 @@ DEFAULT = {
     "velocidad": 2,  # posición en VELOCIDADES (2 = recomendada)
     # Lectura de facturas con IA (ia.py)
     "openai_api_key": "",
-    "openai_modelo": "gpt-5-mini",
+    "openai_modelo": "gpt-6.1-terra",
     "ia_modo": "siempre",
     # Carpeta de Google Drive (opcional, drive.py)
     "google_client_id": "",
@@ -84,9 +84,15 @@ def escribir_json(ruta: Path, datos) -> None:
     tmp.replace(ruta)
 
 
+# Modelos que OpenAI dio de baja: se pasa solo al actual (si no, la lectura con IA deja de andar)
+MODELOS_RETIRADOS = {"gpt-5-mini", "gpt-5-mini-2025-08-07", "gpt-5-nano", "gpt-5", "o3", "o3-mini", "o4-mini"}
+
+
 def cargar_config() -> dict:
     cfg = dict(DEFAULT)
     cfg.update(leer_json(ARCH_CONFIG, {}))
+    if (cfg.get("openai_modelo") or "").strip() in MODELOS_RETIRADOS:
+        cfg["openai_modelo"] = DEFAULT["openai_modelo"]
     return cfg
 
 
