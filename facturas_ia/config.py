@@ -45,6 +45,8 @@ DEFAULT = {
     "drive_carpeta_id": "",
     "drive_carpeta_nombre": "",
     "drive_subcarpetas": {},  # {"Por cargar": id, "Cargadas": id}
+    # Descarga de Mis Comprobantes (arca_descarga.py): el CUIT con el que se ingresa (la clave la pone el usuario)
+    "cuit_arca": "",
 }
 
 # Cada cuánto se consulta la base del ERP después de cada paso (factor sobre las pausas) y si se espera

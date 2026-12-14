@@ -31,6 +31,8 @@ class App(tk.Tk):
         self.ocupado = False
         self.panel = None
         self.panel_rec = None  # pantalla «Recepciones»
+        self.panel_arca = None  # pantalla «Cruce con ARCA»
+        self.pestanas = None
         self.trabajo = "facturas"  # qué pantalla tiene la carga en curso (para la barra de progreso)
         self.eventos = queue.Queue()
         self.trabajador = Trabajador(self)
@@ -85,7 +87,7 @@ class App(tk.Tk):
         """Pantalla de bienvenida: un solo botón para empezar."""
         for w in self.fr_principal.winfo_children():
             w.destroy()
-        self.panel = self.panel_rec = None
+        self.panel = self.panel_rec = self.panel_arca = self.pestanas = None
         self.b_actualizar.pack_forget()
         self._mostrar_usuario()
         caja = tk.Frame(self.fr_principal, bg=estilo.SUPERFICIE, highlightthickness=1,
@@ -138,17 +140,26 @@ class App(tk.Tk):
             self.panel.recargar_maestros()
             if self.panel_rec:
                 self.panel_rec.pintar_ocs()
+            if self.panel_arca:
+                self.panel_arca.cruzar()  # con las OC recién traídas del ERP
             return
         for w in self.fr_principal.winfo_children():
             w.destroy()
+        from .ventana_arca import PanelArca
         from .ventana_recepciones import PanelRecepciones
-        pestanas = ttk.Notebook(self.fr_principal)
+        pestanas = self.pestanas = ttk.Notebook(self.fr_principal)
         pestanas.pack(fill="both", expand=True, pady=(6, 0))
         self.panel = PanelFacturas(pestanas, self)
         self.panel_rec = PanelRecepciones(pestanas, self)
         pestanas.add(self.panel, text="   🧾  Facturas   ")
         pestanas.add(self.panel_rec, text="   📦  Recepciones   ")
+        self.panel_arca = PanelArca(pestanas, self)
+        pestanas.add(self.panel_arca, text="   🔎  Cruce con ARCA   ")
         self.b_actualizar.pack(side="right", padx=(0, 10))
+
+    def mostrar_pestana(self, panel):
+        if self.pestanas and panel:
+            self.pestanas.select(panel)
 
     def _ver_registro(self):
         if self.txt_log.winfo_ismapped():

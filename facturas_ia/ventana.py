@@ -571,6 +571,22 @@ class PanelFacturas(ttk.Frame):
                            "drive_movido": False})
         return True
 
+    def agregar_desde_arca(self, con_pdf: list, sin_pdf: list):
+        """Desde el Cruce con ARCA: las de PDF se leen con IA; las demás entran con los datos de ARCA."""
+        errores = []
+        for f in sin_pdf:
+            if not self._sumar(f):
+                errores.append(f"{f.numero_erp} ({f.razon_social}): ya está en la lista")
+        if sin_pdf:
+            self._vincular_ncs()
+            self._pintar()
+            self.tabla.selection_set(sin_pdf[-1].id)
+            self.tabla.see(sin_pdf[-1].id)
+        if errores:
+            messagebox.showinfo("Facturas", "\n".join(errores), parent=self)
+        if con_pdf:
+            self._leer([[ruta] for ruta, _c in con_pdf])
+
     # ---------- Google Drive ----------
     def drive(self):
         from . import drive
