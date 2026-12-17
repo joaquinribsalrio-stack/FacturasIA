@@ -1,3 +1,3 @@
 """Facturas IA."""
 
-VERSION = "1.2.7"  # subirla en cada versión que se publica en GitHub (ver LEEME)
+VERSION = "1.2.8"  # subirla en cada versión que se publica en GitHub (ver LEEME)

@@ -122,6 +122,7 @@ class ERP:
         self.demo = demo
         self.log = log
         self.ultimo_aviso = ""
+        self.preguntar = None  # preguntar(texto) -> bool: muestra al usuario una pregunta del ERP
         self._pw = self._browser = self.page = None
 
     # ---------- sesión ----------
@@ -152,6 +153,19 @@ class ERP:
                      f"es otra compra ({self.gemelas_ok[gemela.group(1)]}): se emite igual.")
             self.ultimo_aviso = ""
             d.accept()
+            return
+        # «El neto facturado acumulado ($X) supera lo recibido ($Y) en 1.4%. ¿Querés registrar la factura
+        # igual?»: lo decide el usuario (se le muestra la pregunta en FacturasIA).
+        if "supera lo recibido" in (d.message or "") and self.preguntar:
+            si = self.preguntar(d.message)
+            self.log(f"  El ERP avisó que la factura supera lo recibido: "
+                     f"{'elegiste registrarla igual' if si else 'elegiste NO registrarla'}.")
+            if si:
+                self.ultimo_aviso = ""
+                d.accept()
+            else:
+                self.ultimo_aviso = "NO REGISTRAR: " + d.message
+                d.dismiss()
             return
         self.log(f"⚠ El ERP mostró un aviso y se canceló: {d.message}")
         d.dismiss()
@@ -664,6 +678,7 @@ class ERP:
             .map(r => r.id)""", [oc_id, nombre])
 
     def _factura(self, oc_id: str, mov, fac: dict, vencimiento: str, archivo: Path):
+        self.ultimo_aviso = ""
         self._abrir_oc(oc_id)
         self._ver_paso("#facBtn", oc_id, 3)
         p = self.page
@@ -677,7 +692,13 @@ class ERP:
         p.fill("#facOtros", _num(fac["otros"]))
         p.press("#facOtros", "Tab")
         p.set_input_files("#facFile", str(archivo))
-        p.click("#facBtn")
+        # Sin límite de tiempo: si el ERP pregunta algo, el clic espera a que el usuario conteste en FacturasIA
+        p.click("#facBtn", timeout=0)
+        p.wait_for_timeout(500)
+        if "supera lo recibido" in (self.ultimo_aviso or ""):
+            # Elegiste no registrarla (o no se pudo preguntar): reintentar no sirve, hay que revisar la OC
+            raise ErrorCarga("la factura supera lo recibido y no se registró: revisá la recepción de la OC "
+                             f"o los importes (el ERP avisó: {self.ultimo_aviso.splitlines()[0]})")
         self._esperar(oc_id, "(o.facturas || []).some(f => f.tipo !== 'nc')", "la factura", confirmar=False)
         self._esperar_archivo_en_base(oc_id, "la factura", lambda b: b["nFacturas"] > 0)
 

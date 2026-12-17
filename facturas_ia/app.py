@@ -207,6 +207,15 @@ class App(tk.Tk):
                     destino = self.panel_rec if self.trabajo == "recepciones" else self.panel
                     if destino:
                         destino.progreso(*dato)
+                elif tipo == "pregunta":
+                    texto, listo, respuesta = dato
+                    self.deiconify()
+                    self.lift()
+                    self.bell()
+                    respuesta["si"] = messagebox.askyesno(
+                        "El ERP pregunta", texto.strip() + "\n\nSí = registrar la factura igual.\n"
+                        "No = no registrarla ahora (queda la OC sin factura para revisarla).", parent=self)
+                    listo.set()
                 elif tipo == "resumen":
                     texto, hubo_fallas = dato
                     (messagebox.showwarning if hubo_fallas else messagebox.showinfo)(

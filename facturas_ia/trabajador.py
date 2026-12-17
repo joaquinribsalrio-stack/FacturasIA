@@ -106,8 +106,16 @@ class Trabajador(threading.Thread):
         if not self.erp:
             self.log("Abriendo el ERP…")
             self.erp = ERP(self.app.cfg, demo, self.log)
+            self.erp.preguntar = self._preguntar
             self.erp.abrir()
         return self.erp
+
+    def _preguntar(self, texto: str) -> bool:
+        """Muestra en la ventana una pregunta del ERP y espera lo que elija el usuario (10 min; si no, no)."""
+        listo, respuesta = threading.Event(), {}
+        self.app.eventos.put(("pregunta", (texto, listo, respuesta)))
+        listo.wait(600)
+        return bool(respuesta.get("si"))
 
     # ---------- datos del ERP ----------
     def conectar(self, demo):
@@ -158,7 +166,8 @@ class Trabajador(threading.Thread):
                 self._log_archivo(traceback.format_exc())
                 registro.set(mov.id, estado="error", error=str(e))
                 self.log(f"  Intento {intento} falló ({e}). Captura: {ruta.name}")
-                if demo or isinstance(e, ErrorCarga) and ("no existe" in str(e) or "Posible duplicado" in str(e) or "en 0" in str(e)):
+                if demo or isinstance(e, ErrorCarga) and ("no existe" in str(e) or "Posible duplicado" in str(e) or "en 0" in str(e)
+                                                          or "supera lo recibido" in str(e)):
                     break  # un dato inexistente o un duplicado no se arreglan reintentando
                 erp.recargar()
         self.app.eventos.put(("fila", (mov.id, "❌ " + (registro.get(mov.id).get("error") or "error (ver registro)"))))
