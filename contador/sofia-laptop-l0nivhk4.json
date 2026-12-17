@@ -56,6 +56,11 @@
    "lecturas": 1,
    "solicitudes": 1,
    "cargadas": 0
+  },
+  "2026-12-17": {
+   "lecturas": 2,
+   "solicitudes": 2,
+   "cargadas": 2
   }
  }
 }
