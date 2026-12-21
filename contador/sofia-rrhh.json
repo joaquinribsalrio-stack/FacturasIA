@@ -1,11 +1,11 @@
 {
  "pc": "sofia-rrhh",
- "usuario": "sofia",
+ "usuario": "Sofia",
  "dias": {
   "2026-12-21": {
-   "lecturas": 0,
-   "solicitudes": 1,
-   "cargadas": 0
+   "lecturas": 1,
+   "solicitudes": 2,
+   "cargadas": 1
   }
  }
 }
